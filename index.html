@@ -51,8 +51,26 @@
       font-size: 28px;
       font-weight: 800;
     }
+    .device-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 11.5px;
+      font-weight: 600;
+      color: #6ee0ec;
+      background: var(--teal-soft);
+      border: 1px solid rgba(78,196,210,0.28);
+    }
     h1 { font-size: 20px; font-weight: 700; }
     p { font-size: 13px; color: var(--muted); line-height: 1.5; }
+    .actions {
+      width: 100%;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
     .id-box {
       width: 100%;
       background: var(--bg);
@@ -107,34 +125,94 @@
 <body>
   <div class="card">
     <div class="badge">N</div>
+    <span class="device-pill" id="devicePill" style="display:none;"></span>
     <h1>Terhubung dengan Nouw sekarang</h1>
-    <p id="desc">Kamu memindai QR Nouw ID ayo gabung dengan nouw, dengan download Applikasi Nouw.</p>
+    <p id="desc">Kamu memindai QR Nouw ID. Pilih cara tercepat untuk mulai terhubung.</p>
 
     <div class="id-box" id="idBox" style="display:none;">
       <code id="nouwIdText"></code>
-      <button class="btn copy" id="copyBtn">Salin</button>
+      <button class="btn copy" id="copyBtn" type="button">Salin</button>
     </div>
 
-    <a class="btn primary" id="downloadBtn" href="https://github.com/nextofuscorp-coder/nouw-releases/releases/latest">Instal dan coba sekarang</a>
+    <div class="actions" id="actions">
+      <a class="btn primary" id="webBtn" href="https://nouw-web.vercel.app/">Buka di Nouw Web</a>
+      <a class="btn" id="downloadBtn" href="https://github.com/nextofuscorp-coder/nouw-releases/releases/latest">Download APK Android</a>
+    </div>
 
     <div class="footer">Nouw, terhubung lebih dekat.</div>
   </div>
 
   <script>
+    const WEB_URL = 'https://nouw-web.vercel.app/';
+    const RELEASES_FALLBACK = 'https://github.com/nextofuscorp-coder/nouw-releases/releases/latest';
+
+    function detectDevice() {
+      const ua = navigator.userAgent || '';
+      const isAndroid = /Android/i.test(ua);
+      const isIPad = /iPad/i.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+      const isIPhone = /iPhone|iPod/i.test(ua);
+      if (isAndroid) return { kind: 'android', label: 'Android' };
+      if (isIPad) return { kind: 'ios', label: 'iPad' };
+      if (isIPhone) return { kind: 'ios', label: 'iPhone' };
+      return { kind: 'desktop', label: 'Desktop' };
+    }
+
+    const device = detectDevice();
     const params = new URLSearchParams(window.location.search);
     const rawId = (params.get('id') || '').trim().toUpperCase();
+
+    const devicePill = document.getElementById('devicePill');
+    const desc = document.getElementById('desc');
     const idBox = document.getElementById('idBox');
     const nouwIdText = document.getElementById('nouwIdText');
     const copyBtn = document.getElementById('copyBtn');
+    const actions = document.getElementById('actions');
+    const webBtn = document.getElementById('webBtn');
+    const downloadBtn = document.getElementById('downloadBtn');
+
+    devicePill.textContent = `Perangkat terdeteksi: ${device.label}`;
+    devicePill.style.display = 'inline-flex';
+    webBtn.href = WEB_URL;
+    downloadBtn.href = RELEASES_FALLBACK;
+
+    if (device.kind === 'android') {
+      // Android: APK primary, Nouw Web secondary
+      downloadBtn.className = 'btn primary';
+      downloadBtn.textContent = 'Instal Nouw Android';
+      webBtn.className = 'btn';
+      webBtn.textContent = 'Buka di Nouw Web';
+      actions.appendChild(downloadBtn);
+      actions.appendChild(webBtn);
+      desc.textContent = rawId
+        ? 'Membuka aplikasi Nouw… Jika belum terinstal, download APK Android atau langsung pakai Nouw Web.'
+        : 'Download aplikasi Nouw Android atau langsung pakai Nouw Web tanpa instalasi.';
+    } else if (device.kind === 'ios') {
+      // iOS: Nouw Web only (hide Android APK)
+      webBtn.className = 'btn primary';
+      webBtn.textContent = 'Buka di Nouw Web';
+      downloadBtn.style.display = 'none';
+      desc.textContent = `Terdeteksi ${device.label}. Langsung pakai Nouw Web di browser (tanpa instalasi).`;
+    } else {
+      // Desktop: Nouw Web primary, APK Android secondary
+      webBtn.className = 'btn primary';
+      webBtn.textContent = 'Buka di Nouw Web';
+      downloadBtn.className = 'btn';
+      downloadBtn.textContent = 'Download APK Android';
+      actions.appendChild(webBtn);
+      actions.appendChild(downloadBtn);
+      desc.textContent = 'Langsung pakai Nouw Web di browser, atau download APK untuk perangkat Android.';
+    }
 
     if (rawId) {
       idBox.style.display = 'flex';
       nouwIdText.textContent = rawId;
 
-      // Auto-redirect to Nouw app if installed (fallback stays on this download page)
-      setTimeout(() => {
-        window.location.href = `nouw://id/${encodeURIComponent(rawId)}`;
-      }, 150);
+      // Auto-redirect to Nouw app only on Android (fallback stays on this page)
+      if (device.kind === 'android') {
+        setTimeout(() => {
+          window.location.href = `nouw://id/${encodeURIComponent(rawId)}`;
+        }, 150);
+      }
 
       copyBtn.onclick = async () => {
         try {
@@ -147,18 +225,23 @@
       };
     }
 
-    // Automatically point button to the latest arm64 APK from GitHub Releases API
-    fetch('https://api.github.com/repos/nextofuscorp-coder/nouw-releases/releases/latest')
-      .then(r => r.ok ? r.json() : null)
-      .then(data => {
-        if (!data || !Array.isArray(data.assets)) return;
-        const arm64 = data.assets.find(a => /arm64/i.test(a.name) && /\.apk$/i.test(a.name));
-        if (arm64 && arm64.browser_download_url) {
-          const dl = document.getElementById('downloadBtn');
-          dl.href = arm64.browser_download_url;
-        }
-      })
-      .catch(() => {});
+    // Automatically point Android APK button to the latest arm64 APK from GitHub Releases API
+    if (device.kind !== 'ios') {
+      fetch('https://api.github.com/repos/nextofuscorp-coder/nouw-releases/releases/latest')
+        .then(r => r.ok ? r.json() : null)
+        .then(data => {
+          if (!data || !Array.isArray(data.assets)) return;
+          const arm64 = data.assets.find(a => /arm64/i.test(a.name) && /\.apk$/i.test(a.name));
+          if (arm64 && arm64.browser_download_url) {
+            downloadBtn.href = arm64.browser_download_url;
+          }
+          if (data.tag_name) {
+            const base = device.kind === 'android' ? 'Instal Nouw Android' : 'Download APK Android';
+            downloadBtn.textContent = `${base} (${data.tag_name})`;
+          }
+        })
+        .catch(() => {});
+    }
   </script>
 </body>
 </html>
